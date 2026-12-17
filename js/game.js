@@ -1356,6 +1356,7 @@
   }
 
   function startGame() {
+    if (window.Pad) { Pad.cancelListen(); Pad.listening = null; Pad.renderUI(); }
     audio.init();
     audio.start();
     audio.setIntensity(0);
@@ -1373,6 +1374,7 @@
     elPause.classList.add('hidden');
     elSettings.classList.add('hidden');
     elHud.classList.remove('hidden');
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     elBanner.classList.remove('show');
 
     startFloor(1, false);
@@ -1402,6 +1404,7 @@
     elMenu.classList.add('hidden');
     elSettings.classList.remove('hidden');
     Pad.renderUI();
+    updateFsBtn();
   }
 
   function closeSettings() {
@@ -1447,6 +1450,9 @@
       togglePause();
     } else if (c === 'KeyM') {
       toggleMute();
+    } else if (c === 'KeyF') {
+      e.preventDefault();
+      toggleFullscreen();
     } else if (c === 'Enter' && G.mode === 'menu') {
       startGame();
     }
@@ -1495,6 +1501,38 @@
     elMute.classList.toggle('off', m);
   }
 
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function updateFsBtn() {
+    var b = document.getElementById('fsBtn');
+    if (b) b.textContent = fsElement() ? 'ВЫЙТИ ИЗ ПОЛНОГО ЭКРАНА' : 'ПОЛНЫЙ ЭКРАН';
+  }
+
+  function toggleFullscreen() {
+    var d = document;
+    var el = d.documentElement;
+    if (!fsElement()) {
+      var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        try {
+          var p = req.call(el);
+          if (p && p.catch) p.catch(function () {});
+        } catch (e) {}
+      }
+    } else {
+      var ex = d.exitFullscreen || d.webkitExitFullscreen || d.msExitFullscreen;
+      if (ex) {
+        try {
+          var q = ex.call(d);
+          if (q && q.catch) q.catch(function () {});
+        } catch (e) {}
+      }
+    }
+    setTimeout(updateFsBtn, 60);
+  }
+
   /* ---------------- boot ---------------- */
 
   function boot() {
@@ -1512,6 +1550,13 @@
     document.getElementById('controlsBtn').addEventListener('click', function () { openSettings('menu'); });
     document.getElementById('pauseControlsBtn').addEventListener('click', function () { openSettings('pause'); });
     document.getElementById('settingsBack').addEventListener('click', closeSettings);
+    var fsb = document.getElementById('fsBtn');
+    if (fsb) fsb.addEventListener('click', function (e) {
+      e.preventDefault();
+      toggleFullscreen();
+    });
+    document.addEventListener('fullscreenchange', updateFsBtn);
+    document.addEventListener('webkitfullscreenchange', updateFsBtn);
     elMute.addEventListener('click', function (e) {
       e.stopPropagation();
       toggleMute();

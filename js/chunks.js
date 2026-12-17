@@ -173,6 +173,112 @@
       };
     },
 
+    doubleGap: function (x, r, d) {
+      var g1 = 70 + r() * 12, island = 250, g2 = 84 + r() * 14;
+      var pre = 150, post = 190;
+      var b = [
+        ground(x, pre),
+        ground(x + pre + g1, island),
+        ground(x + pre + g1 + island + g2, post)
+      ];
+      return { w: pre + g1 + island + g2 + post, b: b, hz: [] };
+    },
+
+    sawSteps: function (x, r, d) {
+      var w = 700;
+      var b = [ground(x, w)];
+      b.push({ x: x + 110, y: GY - 70, w: 150, h: 110, kind: 'block' });
+      return {
+        w: w, b: b,
+        hz: [{ type: 'saw', x: x + 520, y: GY - 30, r: 30, phase: r() * 6 }]
+      };
+    },
+
+    ceilingLaser: function (x, r, d) {
+      var w = 600;
+      var b = [ground(x, w)];
+      b.push({ x: x + 100, y: GY - 58 - 220, w: 250, h: 220, kind: 'block' });
+      return {
+        w: w, b: b,
+        hz: [{ type: 'laser', x: x + 450, y: GY - 330, w: 7, h: 270 }]
+      };
+    },
+
+    ceilingDrone: function (x, r, d) {
+      var w = 620;
+      var b = [ground(x, w)];
+      b.push({ x: x + 90, y: GY - 58 - 220, w: 240, h: 220, kind: 'block' });
+      return {
+        w: w, b: b,
+        hz: [{ type: 'drone', x: x + 460, y: GY - 96, r: 20, phase: r() * 6 }]
+      };
+    },
+
+    tower: function (x, r, d) {
+      var h = 160 + Math.round(r() * 20);
+      var w = 470;
+      var b = [ground(x, w)];
+      b.push({ x: x + 190, y: GY - h, w: 80, h: h + 40, kind: 'block' });
+      return { w: w, b: b, hz: [] };
+    },
+
+    highStep: function (x, r, d) {
+      var w = 560;
+      var b = [ground(x, w)];
+      b.push({ x: x + 160, y: GY - 130, w: 140, h: 170, kind: 'block' });
+      return { w: w, b: b, hz: [] };
+    },
+
+    zigzag: function (x, r, d) {
+      var w = 620;
+      var b = [ground(x, w)];
+      b.push({ x: x + 120, y: GY - 64, w: 110, h: 104, kind: 'block' });
+      b.push({ x: x + 230, y: GY - 128, w: 110, h: 168, kind: 'block' });
+      b.push({ x: x + 340, y: GY - 64, w: 110, h: 104, kind: 'block' });
+      return { w: w, b: b, hz: [] };
+    },
+
+    laserWall: function (x, r, d) {
+      var h = 150 + Math.round(r() * 20);
+      var w = 560;
+      var b = [ground(x, w)];
+      b.push({ x: x + 350, y: GY - h, w: 80, h: h + 40, kind: 'block' });
+      return {
+        w: w, b: b,
+        hz: [{ type: 'laser', x: x + 150, y: GY - 330, w: 7, h: 270 }]
+      };
+    },
+
+    spikeSaw: function (x, r, d) {
+      var w = 720;
+      var b = [ground(x, w)];
+      var hz = [
+        { type: 'spikes', x: x + 130, y: GY, w: 96, h: 46, period: 2.0, duty: 0.5, phase: r() * 2.0 },
+        { type: 'saw', x: x + 530, y: GY - 30, r: 30, phase: r() * 6 }
+      ];
+      return { w: w, b: b, hz: hz };
+    },
+
+    sawRow: function (x, r, d) {
+      var w = 760;
+      var b = [ground(x, w)];
+      var hz = [
+        { type: 'saw', x: x + 150, y: GY - 30, r: 30, phase: r() * 6 },
+        { type: 'saw', x: x + 480, y: GY - 30, r: 30, phase: r() * 6 }
+      ];
+      return { w: w, b: b, hz: hz };
+    },
+
+    pistonLaser: function (x, r, d) {
+      var w = 560;
+      var b = [ground(x, w)];
+      var hz = [
+        { type: 'laser', x: x + 120, y: GY - 330, w: 7, h: 270 },
+        { type: 'piston', x: x + 360, y: GY - 300, w: 74, h: 44, travel: 252, period: 2.8, phase: r() * 0.8 }
+      ];
+      return { w: w, b: b, hz: hz };
+    },
+
     pendulum: function (x, r, d) {
       var w = 540;
       return {
@@ -220,7 +326,18 @@
     { n: 'stairs', min: 5, w: 2 },
     { n: 'tunnel', min: 5, w: 2 },
     { n: 'pendulum', min: 5, w: 2 },
-    { n: 'press', min: 6, w: 2 }
+    { n: 'press', min: 6, w: 2 },
+    { n: 'doubleGap', min: 0, max: 4, w: 2 },
+    { n: 'tower', min: 3, w: 2 },
+    { n: 'highStep', min: 3, w: 2 },
+    { n: 'zigzag', min: 3, w: 2 },
+    { n: 'ceilingLaser', min: 3, w: 2 },
+    { n: 'laserWall', min: 4, w: 2 },
+    { n: 'sawSteps', min: 4, w: 2 },
+    { n: 'sawRow', min: 5, w: 2 },
+    { n: 'spikeSaw', min: 5, w: 2 },
+    { n: 'ceilingDrone', min: 5, w: 2 },
+    { n: 'pistonLaser', min: 6, w: 2 }
   ];
 
   function buildFloor(floor, seed) {
@@ -240,7 +357,7 @@
 
     for (var i = 0; i < count; i++) {
       var cands = POOL.filter(function (p) {
-        return p.min <= floor && last.indexOf(p.n) < 0;
+        return p.min <= floor && (p.max == null || p.max >= floor) && last.indexOf(p.n) < 0;
       });
       if (!cands.length) {
         cands = POOL.filter(function (p) { return p.min <= floor; });

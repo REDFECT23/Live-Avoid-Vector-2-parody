@@ -76,7 +76,14 @@
           <span>Пауза</span><button class="bind-btn" data-action="pause">—</button>
         </div>
       </div>
-      <p class="hint dim">Нажми строку, затем кнопку на геймпаде. Настройки сохраняются.</p>
+      <p id="bindSummary" class="bind-summary">Сейчас: —</p>
+      <p id="padNote" class="bind-note"></p>
+      <p id="padTest" class="pad-test">Здесь появится кнопка, которую ты нажмёшь на геймпаде.</p>
+      <div class="bind-actions">
+        <button id="bindReset" class="btn ghost">ПО УМОЛЧАНИЮ</button>
+        <button id="fsBtn" class="btn ghost">ПОЛНЫЙ ЭКРАН</button>
+      </div>
+      <p class="hint dim">Нажми строку, затем кнопку на геймпаде. Если кнопка уже занята, действия поменяются местами. Клавиатура работает всегда: ↑ прыжок, ↓ подкат, ← тормоз, ESC пауза.</p>
       <button id="settingsBack" class="btn ghost">НАЗАД</button>
     </div>
   </div>

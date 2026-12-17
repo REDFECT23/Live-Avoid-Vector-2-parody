@@ -11,7 +11,7 @@
   };
   var ACTIONS = ['jump', 'slide', 'brake', 'pause'];
   var LABELS = {
-    jump: 'Прыжок / зацеп',
+    jump: 'Прыжок',
     slide: 'Подкат',
     brake: 'Тормоз',
     pause: 'Пауза'
@@ -22,9 +22,11 @@
     connected: false,
     name: '',
     listening: null,
+    lastNote: '',
     onChange: null,
     _prevDown: {},
-    _prevBtn: {}
+    _prevBtn: {},
+    _prevStick: {}
   };
 
   function load() {
@@ -33,9 +35,17 @@
       var raw = localStorage.getItem(KEY);
       if (raw) b = JSON.parse(raw) || {};
     } catch (e) { b = {}; }
+    /* fix broken saves: every action gets its own button */
+    var used = {};
     for (var i = 0; i < ACTIONS.length; i++) {
       var a = ACTIONS[i];
-      b[a] = (typeof b[a] === 'number') ? b[a] : DEFAULTS[a];
+      var v = (typeof b[a] === 'number' && b[a] >= 0) ? b[a] : DEFAULTS[a];
+      if (used[v]) v = DEFAULTS[a];
+      if (used[v]) {
+        for (var d = 0; d < 16; d++) { if (!used[d]) { v = d; break; } }
+      }
+      used[v] = true;
+      b[a] = v;
     }
     Pad.bindings = b;
   }
@@ -52,26 +62,69 @@
     if (!navigator.getGamepads) return null;
     var list = navigator.getGamepads();
     for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].connected) return list[i];
+      var p = list[i];
+      if (p && p.connected !== false && p.buttons && p.buttons.length) return p;
+    }
+    return null;
+  };
+
+  Pad.actionOf = function (idx) {
+    for (var i = 0; i < ACTIONS.length; i++) {
+      if (Pad.bindings[ACTIONS[i]] === idx) return ACTIONS[i];
     }
     return null;
   };
 
   Pad.setBinding = function (action, idx) {
+    var other = null;
+    for (var i = 0; i < ACTIONS.length; i++) {
+      var a = ACTIONS[i];
+      if (a !== action && Pad.bindings[a] === idx) other = a;
+    }
+    if (other) {
+      var prev = Pad.bindings[action];
+      Pad.bindings[other] = prev;
+      Pad.lastNote = '«' + LABELS[other] + '» теперь ' + Pad.nameOf(prev) + ' — кнопки поменялись местами.';
+    } else {
+      Pad.lastNote = '«' + LABELS[action] + '» → ' + Pad.nameOf(idx);
+    }
     Pad.bindings[action] = idx;
     save();
+    Pad.listening = null;
+    Pad._prevDown = {};
+    Pad._prevBtn = {};
+    Pad.renderUI();
+    if (Pad.onChange) Pad.onChange();
+  };
+
+  Pad.reset = function () {
+    for (var i = 0; i < ACTIONS.length; i++) Pad.bindings[ACTIONS[i]] = DEFAULTS[ACTIONS[i]];
+    save();
+    Pad.listening = null;
+    Pad._prevDown = {};
+    Pad._prevBtn = {};
+    Pad.lastNote = 'Вернул управление по умолчанию.';
     Pad.renderUI();
     if (Pad.onChange) Pad.onChange();
   };
 
   Pad.beginListen = function (action) {
     Pad.listening = action;
+    Pad.lastNote = '';
     Pad.renderUI();
   };
 
   Pad.cancelListen = function () {
     Pad.listening = null;
     Pad.renderUI();
+  };
+
+  Pad.summary = function () {
+    var parts = [];
+    for (var i = 0; i < ACTIONS.length; i++) {
+      parts.push(LABELS[ACTIONS[i]] + ' — ' + Pad.nameOf(Pad.bindings[ACTIONS[i]]));
+    }
+    return 'Сейчас: ' + parts.join(' · ');
   };
 
   Pad.renderUI = function () {
@@ -97,6 +150,10 @@
         st.textContent = 'Геймпад не подключён. Нажми кнопку на нём, чтобы браузер его увидел.';
       }
     }
+    var sm = document.getElementById('bindSummary');
+    if (sm) sm.textContent = Pad.summary();
+    var nt = document.getElementById('padNote');
+    if (nt) nt.textContent = Pad.lastNote || '';
   };
 
   Pad.poll = function () {
@@ -129,23 +186,34 @@
       for (var k = 0; k < buttons.length; k++) {
         if (down[k] && !Pad._prevBtn[k]) {
           Pad.setBinding(Pad.listening, k);
-          Pad.listening = null;
-          Pad.renderUI();
-          break;
+          Pad._prevBtn = down;
+          return out;
         }
       }
       Pad._prevBtn = down;
       return out;
     }
+
+    /* live tester: show the last pressed button */
+    for (var t = 0; t < buttons.length; t++) {
+      if (down[t] && !Pad._prevBtn[t]) {
+        var act = Pad.actionOf(t);
+        var el = document.getElementById('padTest');
+        if (el) {
+          el.textContent = 'Нажата кнопка: ' + Pad.nameOf(t) + (act ? '  →  ' + LABELS[act] : '  (не назначена)');
+        }
+      }
+    }
     Pad._prevBtn = down;
 
     var axes = gp.axes || [];
-    var stickDown = axes.length > 1 && axes[1] > 0.55;
+    var stickDown = axes.length > 1 && axes[1] > 0.6;
+    var stickUp = axes.length > 1 && axes[1] < -0.65;
 
-    out.jumpHeld = !!down[Pad.bindings.jump];
+    out.jumpHeld = !!down[Pad.bindings.jump] || stickUp;
     out.slideHeld = !!down[Pad.bindings.slide] || stickDown;
     out.brakeHeld = !!down[Pad.bindings.brake];
-    out.jumpPressed = !!down[Pad.bindings.jump] && !Pad._prevDown.jump;
+    out.jumpPressed = (out.jumpHeld && !Pad._prevDown.jump);
     out.pausePressed = !!down[Pad.bindings.pause] && !Pad._prevDown.pause;
 
     Pad._prevDown.jump = out.jumpHeld;
@@ -167,6 +235,13 @@
       })(rows[i]);
     }
 
+    var rb = document.getElementById('bindReset');
+    if (rb) rb.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      Pad.reset();
+    });
+
     window.addEventListener('gamepadconnected', function (e) {
       Pad.connected = true;
       Pad.name = (e.gamepad && e.gamepad.id) || '';
@@ -183,8 +258,9 @@
   Pad.init = function () {
     load();
     Pad.bindUI();
-    Pad.connected = !!Pad.getPad();
-    if (Pad.connected) Pad.name = Pad.getPad().id || '';
+    var gp = Pad.getPad();
+    Pad.connected = !!gp;
+    if (gp) Pad.name = gp.id || '';
     Pad.renderUI();
   };
 
