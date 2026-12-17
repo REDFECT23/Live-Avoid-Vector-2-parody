@@ -194,15 +194,32 @@
 
     if (ghost) { ctx.restore(); return; }
 
-    /* pass 2: dark silhouette */
+    /* pass 2: dark silhouette with a soft violet gradient */
     ctx.save();
     ctx.translate(0, (leanY + bob) / BODY);
     ctx.rotate(pitch);
-    ctx.fillStyle = DARK;
-    ctx.strokeStyle = DARK;
+    var bodyGrad = ctx.createLinearGradient(0, -112, 0, 0);
+    bodyGrad.addColorStop(0, '#221540');
+    bodyGrad.addColorStop(0.4, '#100a1e');
+    bodyGrad.addColorStop(1, '#05030a');
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = bodyGrad;
     ctx.shadowBlur = 0;
     ctx.lineJoin = 'round';
     silhouette();
+
+    /* rim light along the back and head */
+    ctx.strokeStyle = 'rgba(200,165,255,0.42)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-31, -56);
+    ctx.bezierCurveTo(-20, -60, -8, -62, 4, -64);
+    ctx.bezierCurveTo(14, -66, 22, -63, 27, -55);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(36, -88);
+    ctx.quadraticCurveTo(43, -96, 52, -92);
+    ctx.stroke();
     ctx.restore();
 
     /* pass 3: armor + details */
@@ -214,6 +231,8 @@
       ctx.strokeStyle = SEAM;
       ctx.fillStyle = PLATE;
       ctx.lineWidth = 1.5;
+      ctx.shadowColor = 'rgba(120,225,255,0.85)';
+      ctx.shadowBlur = 6;
 
       /* shoulder pauldron: a curved plate on the shoulder */
       ctx.beginPath();
@@ -287,9 +306,14 @@
     }
 
     /* eye */
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = armor ? 'rgba(120,225,255,0.22)' : 'rgba(255,140,215,0.22)';
+    ctx.beginPath();
+    ctx.arc(52, -86, 6.5, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = armor ? CYAN : '#ff8fd6';
     ctx.shadowColor = ctx.fillStyle;
-    ctx.shadowBlur = 9;
+    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.ellipse(52, -86, 2.4, 1.3, -0.35, 0, Math.PI * 2);
     ctx.fill();

@@ -899,10 +899,52 @@
     ctx.drawImage(G.labFar, offFar, 0);
     ctx.drawImage(G.labFar, offFar + 2000, 0);
 
+    /* volumetric light shafts */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var s = 0; s < 3; s++) {
+      var sx = ((s * 560 + 160) - (cam * 0.22 + G.t * 12)) % 1700;
+      if (sx < -340) sx += 1700;
+      var sg = ctx.createLinearGradient(sx, 0, sx + 260, 520);
+      sg.addColorStop(0, 'rgba(150,110,255,0.11)');
+      sg.addColorStop(1, 'rgba(150,110,255,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx + 96, 0);
+      ctx.lineTo(sx + 340, 520);
+      ctx.lineTo(sx + 190, 520);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
     var offMid = -(cam * 0.4) % 2000;
     ctx.globalAlpha = 1;
     ctx.drawImage(G.labMid, offMid, 0);
     ctx.drawImage(G.labMid, offMid + 2000, 0);
+
+    /* blinking warning lights on pillars */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var pi = 0; pi < 5; pi++) {
+      var pxw = pi * 430 + 150;
+      var px = ((pxw - cam * 0.4) % 2000 + 2000) % 2000;
+      if (px > VW + 40) continue;
+      var bl = 0.35 + 0.65 * Math.abs(Math.sin(G.t * 2.1 + pi * 1.7));
+      var lg2 = ctx.createRadialGradient(px, 152, 1, px, 152, 30);
+      lg2.addColorStop(0, 'rgba(255,170,70,' + (0.34 * bl) + ')');
+      lg2.addColorStop(1, 'rgba(255,170,70,0)');
+      ctx.fillStyle = lg2;
+      ctx.beginPath();
+      ctx.arc(px, 152, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,190,110,' + (0.75 * bl) + ')';
+      ctx.beginPath();
+      ctx.arc(px, 152, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
 
     /* ceiling light strips (parallax 0.65) */
     var off = -(cam * 0.65) % 420;
@@ -942,6 +984,17 @@
     }
     ctx.stroke();
 
+    /* glow along the floor line */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var eg = ctx.createLinearGradient(0, GY - 30, 0, GY + 10);
+    eg.addColorStop(0, 'rgba(150,90,255,0)');
+    eg.addColorStop(0.72, 'rgba(150,90,255,0.11)');
+    eg.addColorStop(1, 'rgba(150,90,255,0)');
+    ctx.fillStyle = eg;
+    ctx.fillRect(0, GY - 30, VW, 40);
+    ctx.restore();
+
     /* dust motes */
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -962,43 +1015,88 @@
 
       var x = b.x, y = b.y, w = b.w, h = b.h;
 
-      var fg = ctx.createLinearGradient(0, y, 0, y + Math.min(h, 260));
-      fg.addColorStop(0, 'rgba(120,80,230,0.22)');
-      fg.addColorStop(0.25, 'rgba(30,18,60,0.08)');
-      fg.addColorStop(1, 'rgba(6,4,12,0)');
-      ctx.fillStyle = '#05040b';
+      var isPlat = b.kind === 'plat';
+      var accent = isPlat ? '120,230,255' : '180,120,255';
+
+      /* body: metal gradient */
+      var bg = ctx.createLinearGradient(0, y, 0, y + Math.min(h, 320));
+      bg.addColorStop(0, '#1c1334');
+      bg.addColorStop(0.1, '#0e0a1c');
+      bg.addColorStop(1, '#04030a');
+      ctx.fillStyle = bg;
       ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(16,11,32,0.9)';
-      ctx.fillRect(x, y, w, Math.min(h, 26));
-      ctx.fillStyle = fg;
-      ctx.fillRect(x, y, w, Math.min(h, 260));
 
-      ctx.strokeStyle = 'rgba(150,90,255,0.30)';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      /* glow under the top edge */
+      var tg = ctx.createLinearGradient(0, y, 0, y + 22);
+      tg.addColorStop(0, 'rgba(' + accent + ',0.24)');
+      tg.addColorStop(1, 'rgba(' + accent + ',0)');
+      ctx.fillStyle = tg;
+      ctx.fillRect(x, y, w, 22);
 
-      /* panel seams on tall blocks */
-      if (b.kind === 'block' && b.h > 90) {
-        ctx.strokeStyle = 'rgba(150,100,255,0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (var sy = y + 34; sy < y + b.h - 8; sy += 34) {
+      /* panel seams and floor tiles */
+      ctx.strokeStyle = 'rgba(150,100,255,0.11)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (b.kind === 'block' && h > 90) {
+        for (var sy = y + 36; sy < y + h - 8; sy += 34) {
           ctx.moveTo(x + 4, sy + 0.5);
           ctx.lineTo(x + w - 4, sy + 0.5);
         }
-        ctx.stroke();
+      }
+      if (b.kind === 'ground' || h > 60) {
+        for (var gx = Math.ceil(x / 64) * 64; gx < x + w; gx += 64) {
+          ctx.moveTo(gx + 0.5, y + 6);
+          ctx.lineTo(gx + 0.5, Math.min(y + h, VH + 40));
+        }
+      }
+      ctx.stroke();
+
+      /* hazard stripes on tall blocks */
+      if (b.kind === 'block' && h > 110) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x + 1, y + 9, w - 2, 10);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(255,170,60,0.16)';
+        for (var sx = -14; sx < w + 14; sx += 16) {
+          ctx.beginPath();
+          ctx.moveTo(x + sx, y + 19);
+          ctx.lineTo(x + sx + 8, y + 9);
+          ctx.lineTo(x + sx + 15, y + 9);
+          ctx.lineTo(x + sx + 7, y + 19);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       }
 
+      /* border */
+      ctx.strokeStyle = 'rgba(150,90,255,0.26)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+      /* glowing top edge with a white-hot core */
       ctx.save();
-      ctx.strokeStyle = b.kind === 'plat' ? 'rgba(160,230,255,1)' : 'rgba(190,130,255,0.95)';
-      ctx.lineWidth = b.kind === 'plat' ? 2.4 : 2;
-      ctx.shadowColor = b.kind === 'plat' ? '#5be3ff' : '#b46bff';
-      ctx.shadowBlur = 16;
+      ctx.strokeStyle = isPlat ? 'rgba(170,235,255,1)' : 'rgba(208,155,255,0.98)';
+      ctx.lineWidth = isPlat ? 2.6 : 2.2;
+      ctx.shadowColor = isPlat ? '#5be3ff' : '#b46bff';
+      ctx.shadowBlur = 18;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + w, y);
       ctx.stroke();
-      if (b.kind === 'plat') {
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 2, y + 1.2);
+      ctx.lineTo(x + w - 2, y + 1.2);
+      ctx.stroke();
+      if (isPlat) {
+        ctx.strokeStyle = 'rgba(170,235,255,0.9)';
+        ctx.lineWidth = 2;
+        ctx.shadowColor = '#5be3ff';
+        ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.moveTo(x, y + h);
         ctx.lineTo(x + w, y + h);
@@ -1006,15 +1104,11 @@
       }
       ctx.restore();
 
-      if (b.kind === 'ground' || b.h > 60) {
-        ctx.strokeStyle = 'rgba(150,90,255,0.07)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (var gx = Math.ceil(x / 64) * 64; gx < x + w; gx += 64) {
-          ctx.moveTo(gx + 0.5, y + 6);
-          ctx.lineTo(gx + 0.5, Math.min(y + h, VH + 40));
-        }
-        ctx.stroke();
+      /* corner rivets */
+      if (w > 40) {
+        ctx.fillStyle = 'rgba(200,160,255,0.35)';
+        ctx.fillRect(x + 5, y + 5, 2, 2);
+        ctx.fillRect(x + w - 7, y + 5, 2, 2);
       }
     }
   }
@@ -1055,6 +1149,13 @@
       if (c.x < G.camX - 60 || c.x > G.camX + VW + 60) continue;
       var a = c.used ? 0.85 : 0.28;
       var pulse = 0.6 + Math.abs(Math.sin(G.t * 2 + i)) * 0.4;
+      if (c.used) {
+        var cb = ctx.createLinearGradient(0, GY - 160, 0, GY);
+        cb.addColorStop(0, 'rgba(200,150,255,0)');
+        cb.addColorStop(1, 'rgba(200,150,255,' + (0.15 * pulse) + ')');
+        ctx.fillStyle = cb;
+        ctx.fillRect(c.x - 10, GY - 160, 20, 160);
+      }
       ctx.save();
       ctx.translate(c.x, GY - 26);
       ctx.strokeStyle = c.used ? 'rgba(210,170,255,' + a + ')' : 'rgba(150,100,255,' + a + ')';
@@ -1083,6 +1184,11 @@
     ctx.shadowColor = glow;
     ctx.shadowBlur = 12;
     ctx.strokeRect(x - 9, y, w + 18, 12);
+    ctx.fillStyle = col;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + 6, 3, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1101,7 +1207,16 @@
   }
 
   function drawLaser(h) {
-    var fl = 0.78 + Math.sin(G.t * 22 + h.x * 0.1) * 0.14;
+    var fl = 0.8 + Math.sin(G.t * 22 + h.x * 0.1) * 0.12;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var bl = ctx.createLinearGradient(h.x - 36, 0, h.x + 36, 0);
+    bl.addColorStop(0, 'rgba(255,62,165,0)');
+    bl.addColorStop(0.5, 'rgba(255,62,165,' + (0.2 * fl) + ')');
+    bl.addColorStop(1, 'rgba(255,62,165,0)');
+    ctx.fillStyle = bl;
+    ctx.fillRect(h.x - 36, h.y, 72, h.h);
+    ctx.restore();
     drawBeam(h.x, h.w, h.y, h.y + h.h, '#ff3ea5', '#ff3ea5', fl);
     drawEmitter(h.x, h.y - 12, h.w, 'rgba(255,62,165,0.9)', '#ff3ea5');
     drawEmitter(h.x, h.y + h.h - 1, h.w, 'rgba(255,62,165,0.9)', '#ff3ea5');
@@ -1183,6 +1298,18 @@
 
     ctx.save();
     ctx.translate(h.x, h.y);
+
+    /* floor glow */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var fgl = ctx.createRadialGradient(0, 14, 2, 0, 14, 48);
+    fgl.addColorStop(0, armed ? 'rgba(255,79,125,0.36)' : 'rgba(255,170,70,0.22)');
+    fgl.addColorStop(1, 'rgba(255,120,60,0)');
+    ctx.fillStyle = fgl;
+    ctx.beginPath();
+    ctx.ellipse(0, 14, 48, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     /* base plate */
     ctx.fillStyle = 'rgba(18,12,32,0.95)';
@@ -1275,6 +1402,18 @@
     ctx.fillStyle = tg;
     ctx.beginPath();
     ctx.arc(0, 4, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    /* halo */
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var hg = ctx.createRadialGradient(0, 0, 2, 0, 0, h.r + 24);
+    hg.addColorStop(0, armed ? 'rgba(255,79,125,0.32)' : 'rgba(180,110,255,0.24)');
+    hg.addColorStop(1, 'rgba(180,110,255,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(0, 0, h.r + 24, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -1472,6 +1611,21 @@
     }
 
     ctx.restore();
+
+    /* speed streaks at high speed */
+    if (G.mode === 'playing' && G.speed > 430) {
+      var sk = Math.min(1, (G.speed - 430) / 200);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (var si = 0; si < 14; si++) {
+        var ly = (si * 53 + 17) % VH;
+        var lx = VW + 200 - ((G.t * (700 + si * 70) + si * 211) % (VW + 500));
+        var ll = 60 + (si % 4) * 40;
+        ctx.fillStyle = 'rgba(170,130,255,' + (0.04 + 0.05 * sk) + ')';
+        ctx.fillRect(lx, ly, ll, 1.4);
+      }
+      ctx.restore();
+    }
 
     drawForeground();
 
