@@ -70,6 +70,26 @@ html,body{
 }
 .icon-btn:hover{background:rgba(180,107,255,.2);color:#fff;box-shadow:0 0 18px rgba(180,107,255,.55)}
 .icon-btn.off{opacity:.35;text-decoration:line-through}
+.hud-armor{margin-top:12px;display:flex;align-items:center;gap:9px}
+.armor-bar{display:flex;gap:4px}
+.armor-bar i{
+  display:block;width:34px;height:9px;border-radius:1px;
+  background:linear-gradient(180deg,#a9f1ff,#3fb6ff);
+  box-shadow:0 0 12px rgba(90,220,255,.85);
+  transition:.25s;
+}
+.armor-bar.broken i{background:rgba(120,90,160,.25);box-shadow:none}
+.hud-progress{
+  position:absolute;left:50%;top:30px;transform:translateX(-50%);
+  width:220px;height:4px;border-radius:2px;overflow:hidden;
+  background:rgba(180,107,255,.16);
+}
+.hud-progress i{
+  display:block;height:100%;width:0;
+  background:linear-gradient(90deg,#8a4fd0,#d9b8ff);
+  box-shadow:0 0 12px #b46bff;
+  transition:width .15s linear;
+}
 
 /* ---------- banner ---------- */
 .banner{

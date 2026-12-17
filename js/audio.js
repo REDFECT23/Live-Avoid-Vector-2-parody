@@ -611,6 +611,61 @@
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
       o.connect(g); g.connect(out);
       o.start(t); o.stop(t + 0.16);
+    } else if (name === 'mine') {
+      o = ctx.createOscillator();
+      o.type = 'square';
+      o.frequency.setValueAtTime(1500, t);
+      o.frequency.setValueAtTime(2000, t + 0.045);
+      o.frequency.setValueAtTime(1500, t + 0.085);
+      g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.07, t + 0.004);
+      g.gain.setValueAtTime(0.07, t + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + 0.15);
+    } else if (name === 'boom') {
+      n = this.noise(t, 0.5);
+      f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.setValueAtTime(2600, t);
+      f.frequency.exponentialRampToValueAtTime(220, t + 0.42);
+      var bg = ctx.createGain();
+      bg.gain.setValueAtTime(0.42, t);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+      n.connect(f); f.connect(bg); bg.connect(out);
+      o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(150, t);
+      o.frequency.exponentialRampToValueAtTime(32, t + 0.42);
+      var og = ctx.createGain();
+      og.gain.setValueAtTime(0.5, t);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      o.connect(og); og.connect(out);
+      o.start(t); o.stop(t + 0.48);
+    } else if (name === 'armor') {
+      var cn1 = [1180, 1760, 2340];
+      for (var av = 0; av < cn1.length; av++) {
+        o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(cn1[av], t);
+        o.frequency.exponentialRampToValueAtTime(cn1[av] * 0.82, t + 0.35);
+        var ag = ctx.createGain();
+        ag.gain.setValueAtTime(0.0001, t);
+        ag.gain.exponentialRampToValueAtTime(0.12 / (av + 1), t + 0.006);
+        ag.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+        o.connect(ag); ag.connect(out);
+        o.start(t); o.stop(t + 0.4);
+      }
+      n = this.noise(t, 0.22);
+      var ahp = ctx.createBiquadFilter();
+      ahp.type = 'bandpass';
+      ahp.frequency.value = 3200;
+      ahp.Q.value = 1.2;
+      var ang = ctx.createGain();
+      ang.gain.setValueAtTime(0.22, t);
+      ang.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      n.connect(ahp); ahp.connect(ang); ang.connect(out);
     } else if (name === 'click') {
       o = ctx.createOscillator();
       o.type = 'square';

@@ -1,218 +1,308 @@
 (function () {
   'use strict';
 
-  var GLOW = '#b46bff';
   var DARK = '#07040d';
+  var GLOW = '#b46bff';
+  var PLATE = '#170e2d';
+  var SEAM = 'rgba(205,160,255,0.9)';
+  var CYAN = '#7fe9ff';
+  var BODY = 0.8;
 
-  function vec(a, r) { return [Math.sin(a) * r, Math.cos(a) * r]; }
-  function add(a, b) { return [a[0] + b[0], a[1] + b[1]]; }
+  function frac(v) { return v - Math.floor(v); }
 
-  function trace(ctx, p) {
-    var pts = p.pts;
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    if (p.k === 'poly') ctx.closePath();
+  /* two-bone IK: root -> knee -> foot */
+  function ik(x0, y0, tx, ty, l1, l2, bend) {
+    var dx = tx - x0, dy = ty - y0;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 0.0001) { dx = 0; dy = 0.0001; d = 0.0001; }
+    var dmax = l1 + l2 - 0.05;
+    if (d > dmax) { dx *= dmax / d; dy *= dmax / d; d = dmax; }
+    var a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    var h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    var mx = x0 + dx * a / d, my = y0 + dy * a / d;
+    var nx = -dy / d, ny = dx / d;
+    return { kx: mx + nx * h * bend, ky: my + ny * h * bend, fx: x0 + dx, fy: y0 + dy };
   }
 
-  function limb(root, a1, l1, a2, l2, foot) {
-    var knee = add(root, vec(a1, l1));
-    var ankle = add(knee, vec(a2, l2));
-    var toe = add(ankle, foot);
-    return [root, knee, ankle, toe];
-  }
-
-  function build(o) {
-    var ph = o.phase || 0;
+  window.drawWolf = function (ctx, x, y, o) {
+    o = o || {};
+    var phase = o.phase || 0;
     var air = !!o.air;
     var crouch = !!o.crouch;
-    var parts = [];
+    var mantle = !!o.mantle;
+    var armor = o.armor !== false;
+    var scale = o.scale || 1;
+    var ghost = !!o.ghost;
+    var glowCol = ghost ? (o.ghostColor || GLOW) : GLOW;
+    var alpha = o.alpha == null ? 1 : o.alpha;
 
-    var bob = (air || crouch) ? 0 : Math.abs(Math.sin(ph)) * 1.6;
-    var hipX = -2, hipY = -32 - bob;
-    var shX = 2, shY = -52 - bob;
-
-    if (crouch) {
-      hipX = -8; hipY = -16;
-      shX = 4; shY = -31;
-    }
-
-    var hx = shX + 6, hy = shY - 8;
-    var headScale = 0.64;
-
-    /* ---- tail ---- */
-    var sway = Math.sin(ph * 0.85 + 0.4) * 0.5;
-    var lift = crouch ? 0 : (air ? 1.5 : 1);
-    var t0 = [hipX - 5, hipY + 2];
-    var t1 = [hipX - 13, hipY + 7];
-    var t2 = [hipX - 20, hipY + 3 - lift * 2 + sway * 3];
-    var t3 = [hipX - 26, hipY - 7 - lift * 3 + sway * 5];
-    var t4 = [hipX - 27, hipY - 15 - lift * 3 + sway * 7];
-    parts.push({ k: 'seg', pts: [t0, t1], w: 7.5 });
-    parts.push({ k: 'seg', pts: [t1, t2], w: 6 });
-    parts.push({ k: 'seg', pts: [t2, t3, t4], w: 4 });
-
-    /* ---- back leg ---- */
-    var backRoot = [hipX - 3, hipY + 1];
-    var bTh, bKb;
-    if (crouch) { bTh = -1.05; bKb = 0.35; }
-    else if (air) { bTh = -1.0; bKb = 0.4; }
+    var bob = 0, leanY = 0, pitch = 0;
+    if (crouch) { leanY = 30; pitch = -0.03; }
+    else if (air) { leanY = 2; pitch = -0.1; }
+    else if (mantle) { leanY = 0; pitch = -0.2; }
     else {
-      var sb = Math.sin(ph + Math.PI);
-      var cb = Math.cos(ph + Math.PI);
-      bTh = sb * 0.82 + 0.12;
-      bKb = 0.28 + Math.max(0, cb) * 1.75;
+      bob = -Math.abs(Math.sin(phase)) * 3.4;
+      pitch = Math.sin(phase * 2) * 0.045;
     }
-    parts.push({ k: 'seg', pts: limb(backRoot, bTh, 17, bTh - bKb, 16, [6, 1]), w: 6.4 });
 
-    /* ---- back arm ---- */
-    var bSho = [shX - 4, shY + 2];
-    var bArm, bBend;
-    if (crouch) { bArm = -1.95; bBend = 0.5; }
-    else if (air) { bArm = -1.35; bBend = 0.7; }
-    else { bArm = -Math.sin(ph + Math.PI) * 0.7; bBend = 1.45; }
-    parts.push({ k: 'seg', pts: limb(bSho, bArm, 13, bArm + bBend, 12, [4, 0]), w: 4.4 });
+    var frontNear = null;
 
-    /* ---- haunch ---- */
-    parts.push({ k: 'seg', pts: [[hipX - 2, hipY + 1], [hipX + 3, hipY + 1]], w: 12 });
-
-    /* ---- torso ---- */
-    parts.push({
-      k: 'poly',
-      pts: [
-        [hipX - 6, hipY + 6],
-        [hipX + 6, hipY + 2],
-        [shX + 5, shY + 3],
-        [shX + 3, shY - 2],
-        [shX - 5, shY + 1],
-        [hipX - 7, hipY - 1]
-      ]
-    });
-
-    /* ---- front leg ---- */
-    var frontRoot = [hipX + 4, hipY + 1];
-    var fTh, fKb;
-    if (crouch) { fTh = 1.55; fKb = 2.0; }
-    else if (air) { fTh = 1.25; fKb = 1.65; }
-    else {
-      var sf = Math.sin(ph);
-      var cf = Math.cos(ph);
-      fTh = sf * 0.82 + 0.12;
-      fKb = 0.28 + Math.max(0, cf) * 1.75;
+    function seg(x1, y1, x2, y2, w) {
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
     }
-    parts.push({ k: 'seg', pts: limb(frontRoot, fTh, 17, fTh - fKb, 16, [7, 1]), w: 6.8 });
 
-    /* ---- front arm ---- */
-    var fSho = [shX + 4, shY + 2];
-    var fArm, fBend;
-    if (crouch) { fArm = 1.75; fBend = 0.4; }
-    else if (air) { fArm = 1.6; fBend = 0.5; }
-    else { fArm = -Math.sin(ph) * 0.7; fBend = 1.5; }
-    parts.push({ k: 'seg', pts: limb(fSho, fArm, 13, fArm + fBend, 12, [4, 0]), w: 4.6 });
+    function footTarget(off, reach, lift, neutralX, rootX, kind) {
+      if (crouch) return [neutralX - 6, -1];
+      if (air) return kind === 'front' ? [rootX + 26, -16] : [rootX - 30, -8];
+      if (mantle) return kind === 'front' ? [rootX + 4, -52] : [rootX - 22, -4];
+      var u = frac(phase / (Math.PI * 2) + off);
+      var tx, ty;
+      if (u < 0.55) {
+        var k = u / 0.55;
+        tx = reach * (1 - 2 * k);
+        ty = 0;
+      } else {
+        var k2 = (u - 0.55) / 0.45;
+        var e = k2 * k2 * (3 - 2 * k2);
+        tx = -reach + 2 * reach * e;
+        ty = -Math.sin(Math.PI * k2) * lift;
+      }
+      return [rootX + tx, ty];
+    }
 
-    /* ---- shoulder tuft ---- */
-    parts.push({ k: 'poly', pts: [[shX - 3, shY - 2], [shX - 11, shY + 6], [shX - 2, shY + 5]] });
+    function drawLeg(rootX, rootY, off, reach, lift, neutralX, l1, l2, bend, w, kind) {
+      var t = footTarget(off, reach, lift, neutralX, rootX, kind);
+      var r = ik(rootX, rootY, t[0], t[1], l1, l2, bend);
+      seg(rootX, rootY, r.kx, r.ky, w);
+      seg(r.kx, r.ky, r.fx, r.fy, w * 0.78);
+      ctx.beginPath();
+      ctx.ellipse(r.fx + 2, r.fy - 1.5, 5.4, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      return r;
+    }
 
-    /* ---- neck ---- */
-    parts.push({ k: 'seg', pts: [[shX + 1, shY - 4], [hx - 5, hy + 6]], w: 7.5 });
+    function tailPoints() {
+      var pts = [];
+      var px = -32, py = -56;
+      var wave = crouch ? 0.035 : (air ? 0.05 : 0.13);
+      var ang = crouch ? Math.PI + 0.05 : (air ? Math.PI + 0.15 : Math.PI + 0.3);
+      for (var i = 0; i < 9; i++) {
+        ang += (crouch ? 0.0 : (air ? 0.04 : (i < 5 ? 0.16 : 0.22))) +
+          Math.sin(phase * 0.85 - i * 0.6) * wave;
+        px += Math.cos(ang) * 7.6;
+        py += Math.sin(ang) * 7.6;
+        pts.push([px, py, ang]);
+      }
+      return pts;
+    }
 
-    /* ---- head ---- */
-    var HEAD = [
-      [-8, 5], [-11, -3], [-10, -12], [-16, -22], [-5, -14],
-      [-1, -22], [5, -13], [12, -8], [22, -3], [22, 2],
-      [12, 4], [6, 7], [-3, 9], [-8, 7]
-    ];
-    var headPts = HEAD.map(function (p) {
-      return [hx + p[0] * headScale, hy + p[1] * headScale];
-    });
-    parts.push({ k: 'poly', pts: headPts });
+    function tuft(ax, ay, bx, by, cx2, cy2) {
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(cx2, cy2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
 
-    return {
-      parts: parts,
-      eye: [hx + 8 * headScale, hy - 3 * headScale],
-      core: [shX + 1, shY + 10]
-    };
-  }
+    function silhouette() {
+      /* far legs */
+      drawLeg(-25, -46, 0.5, 26, 16, -27, 26, 27, -1, 7.5, 'back');
+      drawLeg(17, -45, 0.0, 24, 15, 18, 23, 25, 1, 7.5, 'front');
 
-  function draw(ctx, x, y, o) {
-    o = o || {};
-    var built = build(o);
-    var parts = built.parts;
-    var i, p;
+      /* tail */
+      var tp = tailPoints();
+      var widths = [12, 12.5, 11.5, 10, 8.5, 7, 5.5, 4, 2.5];
+      var lx = -32, ly = -56;
+      for (var i = 0; i < tp.length; i++) {
+        seg(lx, ly, tp[i][0], tp[i][1], widths[i]);
+        lx = tp[i][0]; ly = tp[i][1];
+      }
+
+      /* torso: deep chest, tucked waist */
+      ctx.beginPath();
+      ctx.moveTo(28, -54);
+      ctx.bezierCurveTo(22, -65, 4, -65, -8, -61);
+      ctx.bezierCurveTo(-20, -59, -30, -57, -34, -50);
+      ctx.bezierCurveTo(-36, -44, -31, -40, -23, -40);
+      ctx.bezierCurveTo(-15, -40, -8, -47, 0, -47);
+      ctx.bezierCurveTo(10, -47, 16, -38, 24, -38);
+      ctx.bezierCurveTo(29, -40, 30, -48, 28, -54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      /* chest fur */
+      tuft(25, -47, 29, -34, 19, -40);
+
+      /* neck */
+      ctx.beginPath();
+      ctx.moveTo(14, -61);
+      ctx.bezierCurveTo(22, -74, 31, -82, 40, -88);
+      ctx.lineTo(47, -77);
+      ctx.bezierCurveTo(38, -72, 32, -62, 28, -50);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      /* ears (behind head top) */
+      tuft(36, -90, 37, -112, 45, -95);
+      tuft(45, -96, 50, -113, 56, -92);
+
+      /* head + snout */
+      ctx.beginPath();
+      ctx.moveTo(35, -88);
+      ctx.quadraticCurveTo(43, -97, 53, -92);
+      ctx.lineTo(73, -82);
+      ctx.quadraticCurveTo(77, -79, 72, -77);
+      ctx.lineTo(61, -77);
+      ctx.lineTo(57, -72);
+      ctx.quadraticCurveTo(46, -69, 39, -76);
+      ctx.quadraticCurveTo(33, -81, 35, -88);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      /* near legs */
+      drawLeg(-20, -45, 0.0, 27, 17, -23, 26, 27, -1, 8.5, 'back');
+      frontNear = drawLeg(18, -45, 0.5, 25, 16, 20, 23, 25, 1, 8.5, 'front');
+    }
 
     ctx.save();
     ctx.translate(x, y);
-    if (o.scale) ctx.scale(o.scale, o.scale);
-    if (o.alpha != null) ctx.globalAlpha = o.alpha;
-    ctx.lineCap = 'round';
+    ctx.scale(scale * BODY, scale * BODY);
+    ctx.globalAlpha = alpha;
+
+    /* pass 1: glow */
+    ctx.save();
+    ctx.translate(0, (leanY + bob) / BODY);
+    ctx.rotate(pitch);
+    ctx.fillStyle = glowCol;
+    ctx.strokeStyle = glowCol;
+    ctx.shadowColor = glowCol;
+    ctx.shadowBlur = ghost ? 9 : 16;
     ctx.lineJoin = 'round';
+    silhouette();
+    ctx.restore();
 
-    if (o.ghost) {
-      var g = o.ghostColor || 'rgba(160,90,255,0.55)';
-      ctx.fillStyle = g;
-      ctx.strokeStyle = g;
-      for (i = 0; i < parts.length; i++) {
-        p = parts[i];
-        ctx.beginPath();
-        trace(ctx, p);
-        if (p.k === 'poly') ctx.fill();
-        else { ctx.lineWidth = p.w; ctx.stroke(); }
-      }
-      ctx.restore();
-      return;
-    }
+    if (ghost) { ctx.restore(); return; }
 
-    /* glow rim */
-    ctx.shadowColor = 'rgba(165,85,255,0.85)';
-    ctx.shadowBlur = 10;
-    ctx.strokeStyle = GLOW;
-    ctx.fillStyle = GLOW;
-    for (i = 0; i < parts.length; i++) {
-      p = parts[i];
-      ctx.beginPath();
-      trace(ctx, p);
-      if (p.k === 'poly') {
-        ctx.lineWidth = 3.4;
-        ctx.stroke();
-        ctx.fill();
-      } else {
-        ctx.lineWidth = p.w + 3.4;
-        ctx.stroke();
-      }
-    }
-
-    /* dark body */
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = DARK;
+    /* pass 2: dark silhouette */
+    ctx.save();
+    ctx.translate(0, (leanY + bob) / BODY);
+    ctx.rotate(pitch);
     ctx.fillStyle = DARK;
-    for (i = 0; i < parts.length; i++) {
-      p = parts[i];
-      ctx.beginPath();
-      trace(ctx, p);
-      if (p.k === 'poly') ctx.fill();
-      else { ctx.lineWidth = p.w; ctx.stroke(); }
-    }
+    ctx.strokeStyle = DARK;
+    ctx.shadowBlur = 0;
+    ctx.lineJoin = 'round';
+    silhouette();
+    ctx.restore();
 
-    /* chest core */
-    var cg = ctx.createRadialGradient(built.core[0], built.core[1], 0, built.core[0], built.core[1], 9);
-    cg.addColorStop(0, 'rgba(236,214,255,0.75)');
-    cg.addColorStop(0.35, 'rgba(185,115,255,0.35)');
-    cg.addColorStop(1, 'rgba(150,70,255,0)');
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(built.core[0], built.core[1], 9, 0, Math.PI * 2);
-    ctx.fill();
+    /* pass 3: armor + details */
+    ctx.save();
+    ctx.translate(0, (leanY + bob) / BODY);
+    ctx.rotate(pitch);
+
+    if (armor) {
+      ctx.strokeStyle = SEAM;
+      ctx.fillStyle = PLATE;
+      ctx.lineWidth = 1.5;
+
+      /* shoulder pauldron: a curved plate on the shoulder */
+      ctx.beginPath();
+      ctx.moveTo(8, -54);
+      ctx.quadraticCurveTo(18, -65, 29, -54);
+      ctx.quadraticCurveTo(27, -45, 18, -43);
+      ctx.quadraticCurveTo(10, -46, 8, -54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      /* helmet cap */
+      ctx.beginPath();
+      ctx.moveTo(35, -90);
+      ctx.quadraticCurveTo(45, -101, 57, -92);
+      ctx.lineTo(54, -87);
+      ctx.quadraticCurveTo(45, -94, 38, -86);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(57, -91);
+      ctx.lineTo(63, -84);
+      ctx.stroke();
+
+      /* chest plate seam */
+      ctx.beginPath();
+      ctx.moveTo(27, -60);
+      ctx.quadraticCurveTo(31, -46, 26, -36);
+      ctx.stroke();
+
+      /* spine plates */
+      ctx.beginPath();
+      ctx.moveTo(-22, -61);
+      ctx.lineTo(-17, -69);
+      ctx.lineTo(-12, -62);
+      ctx.moveTo(-8, -63);
+      ctx.lineTo(-3, -70);
+      ctx.lineTo(2, -62);
+      ctx.moveTo(7, -62);
+      ctx.lineTo(11, -68);
+      ctx.lineTo(15, -61);
+      ctx.stroke();
+
+      /* tail ring */
+      var tp2 = tailPoints();
+      if (tp2.length > 2) {
+        var p2 = tp2[1];
+        var rx = Math.cos(p2[2] + Math.PI / 2) * 7, ry = Math.sin(p2[2] + Math.PI / 2) * 7;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p2[0] - rx, p2[1] - ry);
+        ctx.lineTo(p2[0] + rx, p2[1] + ry);
+        ctx.stroke();
+      }
+
+      /* forearm guard */
+      if (frontNear) {
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = 'rgba(190,140,255,0.55)';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        var mx = frontNear.kx + (frontNear.fx - frontNear.kx) * 0.25;
+        var my = frontNear.ky + (frontNear.fy - frontNear.ky) * 0.25;
+        ctx.moveTo(mx, my);
+        ctx.lineTo(frontNear.kx + (frontNear.fx - frontNear.kx) * 0.8, frontNear.ky + (frontNear.fy - frontNear.ky) * 0.8);
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = SEAM;
+      }
+    }
 
     /* eye */
-    ctx.shadowColor = '#d9b3ff';
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = '#f2e6ff';
+    ctx.fillStyle = armor ? CYAN : '#ff8fd6';
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 9;
     ctx.beginPath();
-    ctx.ellipse(built.eye[0], built.eye[1], 1.8, 1.15, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(52, -86, 2.4, 1.3, -0.35, 0, Math.PI * 2);
     ctx.fill();
-    ctx.shadowBlur = 0;
+
+    /* chest core */
+    ctx.fillStyle = 'rgba(180,107,255,0.95)';
+    ctx.shadowColor = '#b46bff';
+    ctx.shadowBlur = 9;
+    ctx.beginPath();
+    ctx.arc(20, -47, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     ctx.restore();
-  }
-
-  window.drawWolf = draw;
+  };
 })();
