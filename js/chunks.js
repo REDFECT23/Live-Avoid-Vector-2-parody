@@ -7,6 +7,8 @@
   var SPEED_STEP = 16;
   var MAX_SPEED = 680;
   var FLOOR_SECONDS = 150;
+  var YMIN = GY - 150;
+  var YMAX = GY + 50;
 
   function mulberry32(a) {
     return function () {
@@ -18,26 +20,22 @@
     };
   }
 
-  function ground(x, w) {
-    return { x: x, y: GY, w: w, h: VH - GY + 200, kind: 'ground' };
-  }
+  function S(x0, y0, x1, y1) { return { x0: x0, y0: y0, x1: x1, y1: y1 }; }
+  function flatSegs(x, y, w) { return [S(x, y, x + w, y)]; }
 
-  /* ---------- hazard builders (лаборатория: лазеры и мины) ---------- */
+  /* ---------- hazards (лазеры и мины, привязаны к высоте пола gy) ---------- */
 
-  function hLaser(x, h, y) {
-    return { type: 'laser', x: x, y: (y == null ? GY - 330 : y), w: 7, h: (h == null ? 270 : h) };
+  function hLaser(x, gy) {
+    return { type: 'laser', x: x, y: gy - 330, w: 7, h: 270 };
   }
-  function hGate(x, period, phase) {
-    return { type: 'gate', x: x, y: GY - 332, w: 9, h: 312, period: period || 2.8, duty: 0.42, phase: phase || 0 };
+  function hGate(x, gy, period, phase) {
+    return { type: 'gate', x: x, y: gy - 332, w: 9, h: 312, period: period || 2.8, duty: 0.42, phase: phase || 0 };
   }
-  function hGateSlow(x, phase) {
-    return { type: 'gate', x: x, y: GY - 332, w: 9, h: 312, period: 3.4, duty: 0.46, phase: phase || 0 };
+  function hSweep(x, gy, phase) {
+    return { type: 'sweep', x: x, w: 210, y: gy - 100, amp: 85, period: 2.6, phase: phase || 0 };
   }
-  function hSweep(x, phase) {
-    return { type: 'sweep', x: x, w: 210, y: GY - 100, amp: 85, period: 2.6, phase: phase || 0 };
-  }
-  function hMine(x) {
-    return { type: 'mine', x: x, y: GY - 12, r: 15, trigger: 54, fuse: 0.15, blast: 62 };
+  function hMine(x, gy) {
+    return { type: 'mine', x: x, y: gy - 12, r: 15, trigger: 54, fuse: 0.15, blast: 62 };
   }
   function hAir(x, y, phase) {
     return {
@@ -45,276 +43,452 @@
       bob: 10, period: 2.2, phase: phase || 0
     };
   }
-  function hAirHigh(x, r) { return hAir(x, GY - 124, r() * 6); }
-  function hAirLow(x, r) { return hAir(x, GY - 58, r() * 6); }
+  function hAirHigh(x, gy, r) { return hAir(x, gy - 124, r() * 6); }
+  function hAirLow(x, gy, r) { return hAir(x, gy - 58, r() * 6); }
 
-  /* ---------- premade chunks (заготовки) ---------- */
+  /* ---------- chunks: склоны, подъёмы, спуски, ямы, немного блоков и ловушек ---------- */
 
   var T = {
-    flat: function (x, r) {
-      var w = 300 + r() * 150;
-      var b = [ground(x, w)];
-      if (r() < 0.4) {
-        var cw = 52 + Math.round(r() * 18);
-        b.push({ x: x + w * 0.55, y: GY - cw, w: cw, h: cw, kind: 'block' });
+    flat: function (x, y, r) {
+      var w = 260 + r() * 120;
+      var bl = [];
+      if (r() < 0.5) {
+        var cw = 48 + Math.round(r() * 8), ch = 46 + Math.round(r() * 14);
+        bl.push({ x: x + w * 0.55, y: y - ch, w: cw, h: ch, kind: 'block' });
       }
-      return { w: w, b: b, hz: [] };
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: bl, hz: [] };
     },
 
-    gap: function (x, r, d) {
-      var g = 110 + d * 68 + r() * 22;
-      var pre = 170, post = 150;
-      return { w: pre + g + post, b: [ground(x, pre), ground(x + pre + g, post)], hz: [] };
+    slopeUp: function (x, y, r) {
+      var rise = Math.min(40 + r() * 50, y - YMIN);
+      if (rise < 18) return T.flat(x, y, r);
+      var w = 200 + r() * 80;
+      return { w: w, y: y - rise, segs: [S(x, y, x + w, y - rise)], bl: [], hz: [] };
     },
 
-    doubleGap: function (x, r) {
-      var g1 = 70 + r() * 12, island = 250, g2 = 84 + r() * 14;
-      var pre = 150, post = 190;
-      return {
-        w: pre + g1 + island + g2 + post,
-        b: [ground(x, pre), ground(x + pre + g1, island), ground(x + pre + g1 + island + g2, post)],
-        hz: []
-      };
+    slopeDown: function (x, y, r) {
+      var drop = Math.min(40 + r() * 50, YMAX - y);
+      if (drop < 18) return T.flat(x, y, r);
+      var w = 200 + r() * 80;
+      return { w: w, y: y + drop, segs: [S(x, y, x + w, y + drop)], bl: [], hz: [] };
     },
 
-    crate: function (x, r, d) {
+    longSlope: function (x, y, r) {
+      var rise = Math.min(50 + r() * 40, y - YMIN);
+      if (rise < 18) return T.flat(x, y, r);
       var w = 340 + r() * 80;
-      var ch = 56 + Math.round(d * 20);
-      return { w: w, b: [ground(x, w), { x: x + w * 0.5, y: GY - ch, w: 56, h: ch, kind: 'block' }], hz: [] };
+      return { w: w, y: y - rise, segs: [S(x, y, x + w, y - rise)], bl: [], hz: [] };
     },
 
-    duck: function (x, r) {
-      var w = 400;
-      return { w: w, b: [ground(x, w), { x: x + 150, y: GY - 52 - 220, w: 132, h: 220, kind: 'block' }], hz: [] };
+    longDown: function (x, y, r) {
+      var drop = Math.min(50 + r() * 40, YMAX - y);
+      if (drop < 18) return T.flat(x, y, r);
+      var w = 340 + r() * 80;
+      return { w: w, y: y + drop, segs: [S(x, y, x + w, y + drop)], bl: [], hz: [] };
     },
 
-    step: function (x, r) {
-      var w = 470;
-      return { w: w, b: [ground(x, w), { x: x + 150, y: GY - 88, w: 190, h: 128, kind: 'block' }], hz: [] };
+    hill: function (x, y, r) {
+      var rise = Math.min(50 + r() * 40, y - YMIN);
+      if (rise < 18) return T.flat(x, y, r);
+      var w1 = 170 + r() * 40, w2 = 170 + r() * 40;
+      return {
+        w: w1 + w2, y: y,
+        segs: [S(x, y, x + w1, y - rise), S(x + w1, y - rise, x + w1 + w2, y)],
+        bl: [], hz: []
+      };
     },
 
-    highStep: function (x, r) {
-      var w = 560;
-      return { w: w, b: [ground(x, w), { x: x + 160, y: GY - 130, w: 140, h: 170, kind: 'block' }], hz: [] };
+    valley: function (x, y, r) {
+      var drop = Math.min(50 + r() * 40, YMAX - y);
+      if (drop < 18) return T.flat(x, y, r);
+      var w1 = 170 + r() * 40, w2 = 170 + r() * 40;
+      return {
+        w: w1 + w2, y: y,
+        segs: [S(x, y, x + w1, y + drop), S(x + w1, y + drop, x + w1 + w2, y)],
+        bl: [], hz: []
+      };
     },
 
-    tower: function (x, r) {
-      var h = 160 + Math.round(r() * 20);
-      var w = 470;
-      return { w: w, b: [ground(x, w), { x: x + 190, y: GY - h, w: 80, h: h + 40, kind: 'block' }], hz: [] };
+    plateau: function (x, y, r) {
+      var rise = Math.min(55 + r() * 40, y - YMIN);
+      if (rise < 18) return T.flat(x, y, r);
+      var w1 = 160, mid = 180 + r() * 80, w2 = 160;
+      return {
+        w: w1 + mid + w2, y: y,
+        segs: [
+          S(x, y, x + w1, y - rise),
+          S(x + w1, y - rise, x + w1 + mid, y - rise),
+          S(x + w1 + mid, y - rise, x + w1 + mid + w2, y)
+        ],
+        bl: [], hz: []
+      };
     },
 
-    zigzag: function (x, r) {
-      var w = 620;
-      var b = [ground(x, w)];
-      b.push({ x: x + 120, y: GY - 64, w: 110, h: 104, kind: 'block' });
-      b.push({ x: x + 230, y: GY - 128, w: 110, h: 168, kind: 'block' });
-      b.push({ x: x + 340, y: GY - 64, w: 110, h: 104, kind: 'block' });
-      return { w: w, b: b, hz: [] };
+    rampGap: function (x, y, r, d) {
+      var rise = Math.min(40 + r() * 30, y - YMIN);
+      var w1 = 150, g = 95 + d * 40 + r() * 20, w2 = 220;
+      var ny = y - rise;
+      return {
+        w: w1 + g + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1 + g, ny, x + w1 + g + w2, ny)],
+        bl: [], hz: []
+      };
     },
 
-    stairs: function (x, r) {
-      var w = 540;
-      var b = [ground(x, w)];
-      b.push({ x: x + 150, y: GY - 72, w: 84, h: 112, kind: 'block' });
-      b.push({ x: x + 234, y: GY - 144, w: 84, h: 184, kind: 'block' });
-      b.push({ x: x + 318, y: GY - 216, w: 84, h: 256, kind: 'block' });
-      return { w: w, b: b, hz: [] };
+    gap: function (x, y, r, d) {
+      var pre = 160, g = 100 + d * 55 + r() * 25, post = 190;
+      return {
+        w: pre + g + post, y: y,
+        segs: [S(x, y, x + pre, y), S(x + pre + g, y, x + pre + g + post, y)],
+        bl: [], hz: []
+      };
     },
 
-    wall: function (x, r, d) {
-      var h = 148 + Math.round(d * 78);
+    gapDown: function (x, y, r) {
+      var drop = Math.min(40 + r() * 30, YMAX - y);
+      var pre = 150, g = 90 + r() * 30, post = 170;
+      var ny = y + drop;
+      return {
+        w: pre + g + post, y: ny,
+        segs: [S(x, y, x + pre, y), S(x + pre + g, ny, x + pre + g + post, ny)],
+        bl: [], hz: []
+      };
+    },
+
+    gapUp: function (x, y, r) {
+      var rise = Math.min(40 + r() * 25, y - YMIN);
+      var pre = 170, g = 85 + r() * 25, post = 180;
+      var ny = y - rise;
+      return {
+        w: pre + g + post, y: ny,
+        segs: [S(x, y, x + pre, y), S(x + pre + g, ny, x + pre + g + post, ny)],
+        bl: [], hz: []
+      };
+    },
+
+    wall: function (x, y, r) {
+      var w = 360;
+      var h = 82 + Math.round(r() * 24);
+      return {
+        w: w, y: y, segs: flatSegs(x, y, w),
+        bl: [{ x: x + 170, y: y - h, w: 42, h: h, kind: 'block' }], hz: []
+      };
+    },
+
+    crates: function (x, y, r) {
       var w = 430;
-      return { w: w, b: [ground(x, w), { x: x + 195, y: GY - h, w: 54, h: h, kind: 'block' }], hz: [] };
-    },
-
-    plat: function (x, r) {
-      var pre = 140, g1 = 92, pw = 130, g2 = 92, post = 150;
+      var h1 = 48 + Math.round(r() * 16), h2 = 52 + Math.round(r() * 18);
       return {
-        w: pre + g1 + pw + g2 + post,
-        b: [ground(x, pre), { x: x + pre + g1, y: GY - 66, w: pw, h: 20, kind: 'plat' }, ground(x + pre + g1 + pw + g2, post)],
-        hz: []
+        w: w, y: y, segs: flatSegs(x, y, w),
+        bl: [
+          { x: x + 130, y: y - h1, w: 48, h: h1, kind: 'block' },
+          { x: x + 250, y: y - h2, w: 48, h: h2, kind: 'block' }
+        ], hz: []
       };
     },
 
-    laserLow: function (x, r, d) {
+    laser: function (x, y, r, d) {
+      var w = 400;
+      var hz = [hLaser(x + 190, y)];
+      if (d > 0.5) hz.push(hLaser(x + 320, y));
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: hz };
+    },
+
+    laserDouble: function (x, y, r) {
+      var w = 620;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hLaser(x + 200, y), hLaser(x + 420, y)] };
+    },
+
+    gate: function (x, y, r) {
       var w = 420;
-      var hz = [hLaser(x + 175)];
-      if (d > 0.45) hz.push(hLaser(x + 300));
-      return { w: w, b: [ground(x, w)], hz: hz };
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hGate(x + 200, y)] };
     },
 
-    laserDouble: function (x, r) {
-      var w = 620;
-      return { w: w, b: [ground(x, w)], hz: [hLaser(x + 200), hLaser(x + 420)] };
-    },
-
-    stepLaser: function (x, r) {
-      var w = 600;
-      var b = [ground(x, w), { x: x + 110, y: GY - 88, w: 150, h: 128, kind: 'block' }];
-      return { w: w, b: b, hz: [hLaser(x + 215, 182)] };
-    },
-
-    tunnel: function (x, r) {
-      var w = 560;
-      var b = [ground(x, w), { x: x + 110, y: GY - 54 - 230, w: 236, h: 230, kind: 'block' }];
-      return { w: w, b: b, hz: [hLaser(x + 450)] };
-    },
-
-    ceilingLaser: function (x, r) {
-      var w = 600;
-      var b = [ground(x, w), { x: x + 100, y: GY - 58 - 220, w: 250, h: 220, kind: 'block' }];
-      return { w: w, b: b, hz: [hLaser(x + 450)] };
-    },
-
-    ceilingMine: function (x, r) {
-      var w = 620;
-      var b = [ground(x, w), { x: x + 90, y: GY - 58 - 220, w: 240, h: 220, kind: 'block' }];
-      return { w: w, b: b, hz: [hAirHigh(x + 460, r)] };
-    },
-
-    gate: function (x, r) {
-      var w = 440;
-      return { w: w, b: [ground(x, w)], hz: [hGate(x + 210)] };
-    },
-
-    gateDouble: function (x, r) {
-      var w = 700;
-      return { w: w, b: [ground(x, w)], hz: [hGate(x + 200, 3.0, 0), hGate(x + 480, 3.0, 1.5)] };
-    },
-
-    gateLaser: function (x, r) {
+    gateDouble: function (x, y, r) {
       var w = 680;
-      return { w: w, b: [ground(x, w)], hz: [hLaser(x + 150), hGateSlow(x + 440)] };
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hGate(x + 190, y, 3.0, 0), hGate(x + 470, y, 3.0, 1.5)] };
     },
 
-    mine: function (x, r) {
-      var w = 420;
-      return { w: w, b: [ground(x, w)], hz: [hMine(x + 210)] };
+    sweep: function (x, y, r) {
+      var w = 540;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hSweep(x + 180, y, r() * 2)] };
     },
 
-    minePair: function (x, r) {
+    mine: function (x, y, r) {
+      var w = 400;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hMine(x + 200, y)] };
+    },
+
+    minePair: function (x, y, r) {
+      var w = 720;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hMine(x + 180, y), hMine(x + 540, y)] };
+    },
+
+    airHigh: function (x, y, r) {
+      var w = 400;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hAirHigh(x + 190, y, r)] };
+    },
+
+    airLow: function (x, y, r) {
+      var w = 400;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hAirLow(x + 190, y, r)] };
+    },
+
+    airPair: function (x, y, r) {
+      var w = 600;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hAirHigh(x + 170, y, r), hAirLow(x + 430, y, r)] };
+    },
+
+    airRow: function (x, y, r) {
+      var w = 740;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hAirHigh(x + 170, y, r), hAirHigh(x + 370, y, r), hAirHigh(x + 570, y, r)] };
+    },
+
+    airLineLow: function (x, y, r) {
       var w = 760;
-      return { w: w, b: [ground(x, w)], hz: [hMine(x + 180), hMine(x + 560)] };
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hAirLow(x + 170, y, r), hAirLow(x + 560, y, r)] };
     },
 
-    gapMine: function (x, r, d) {
-      var pre = 170, g = 100 + d * 50, post = 440;
+    slopeLaser: function (x, y, r) {
+      var rise = Math.min(40 + r() * 30, y - YMIN);
+      var w1 = 220, w2 = 300, ny = y - rise;
       return {
-        w: pre + g + post,
-        b: [ground(x, pre), ground(x + pre + g, post)],
-        hz: [hMine(x + pre + g + 250)]
+        w: w1 + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny)],
+        bl: [], hz: [hLaser(x + w1 + 130, ny)]
       };
     },
 
-    airHigh: function (x, r) {
-      var w = 420;
-      return { w: w, b: [ground(x, w)], hz: [hAirHigh(x + 200, r)] };
+    slopeMine: function (x, y, r) {
+      var drop = Math.min(40 + r() * 30, YMAX - y);
+      var w1 = 220, w2 = 300, ny = y + drop;
+      return {
+        w: w1 + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny)],
+        bl: [], hz: [hMine(x + w1 + 140, ny)]
+      };
     },
 
-    airLow: function (x, r) {
-      var w = 420;
-      return { w: w, b: [ground(x, w)], hz: [hAirLow(x + 200, r)] };
+    hillLaser: function (x, y, r) {
+      var rise = Math.min(55 + r() * 25, y - YMIN);
+      var w1 = 170, w2 = 140, w3 = 190, ny = y - rise;
+      return {
+        w: w1 + w2 + w3, y: y,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny), S(x + w1 + w2, ny, x + w1 + w2 + w3, y)],
+        bl: [], hz: [hLaser(x + w1 + 70, ny)]
+      };
     },
 
-    airPair: function (x, r) {
+    valleyMine: function (x, y, r) {
+      var drop = Math.min(50 + r() * 25, YMAX - y);
+      var w1 = 170, w2 = 150, w3 = 170, ny = y + drop;
+      return {
+        w: w1 + w2 + w3, y: y,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny), S(x + w1 + w2, ny, x + w1 + w2 + w3, y)],
+        bl: [], hz: [hMine(x + w1 + 75, ny)]
+      };
+    },
+
+    slopeGate: function (x, y, r) {
+      var rise = Math.min(40 + r() * 25, y - YMIN);
+      var w1 = 230, w2 = 320, ny = y - rise;
+      return {
+        w: w1 + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny)],
+        bl: [], hz: [hGate(x + w1 + 150, ny)]
+      };
+    },
+
+    slopeSweep: function (x, y, r) {
+      var drop = Math.min(40 + r() * 25, YMAX - y);
+      var w1 = 230, w2 = 420, ny = y + drop;
+      return {
+        w: w1 + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny)],
+        bl: [], hz: [hSweep(x + w1 + 100, ny, r() * 2)]
+      };
+    },
+
+    slopeAir: function (x, y, r) {
+      var rise = Math.min(40 + r() * 25, y - YMIN);
+      var w1 = 220, w2 = 390, ny = y - rise;
+      return {
+        w: w1 + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + w2, ny)],
+        bl: [], hz: [hAirHigh(x + w1 + 110, ny, r), hAirLow(x + w1 + 270, ny, r)]
+      };
+    },
+
+    plateauMine: function (x, y, r) {
+      var rise = Math.min(50 + r() * 30, y - YMIN);
+      var w1 = 160, mid = 230, w2 = 160, ny = y - rise;
+      return {
+        w: w1 + mid + w2, y: y,
+        segs: [S(x, y, x + w1, ny), S(x + w1, ny, x + w1 + mid, ny), S(x + w1 + mid, ny, x + w1 + mid + w2, y)],
+        bl: [], hz: [hMine(x + w1 + 120, ny)]
+      };
+    },
+
+    rampLaser: function (x, y, r) {
+      var rise = Math.min(40 + r() * 25, y - YMIN);
+      var w1 = 160, g = 100, w2 = 340, ny = y - rise;
+      return {
+        w: w1 + g + w2, y: ny,
+        segs: [S(x, y, x + w1, ny), S(x + w1 + g, ny, x + w1 + g + w2, ny)],
+        bl: [], hz: [hLaser(x + w1 + g + 170, ny)]
+      };
+    },
+
+    crateLaser: function (x, y, r) {
       var w = 620;
-      return { w: w, b: [ground(x, w)], hz: [hAirHigh(x + 180, r), hAirLow(x + 440, r)] };
+      var h = 56 + Math.round(r() * 14);
+      return {
+        w: w, y: y, segs: flatSegs(x, y, w),
+        bl: [{ x: x + 130, y: y - h, w: 48, h: h, kind: 'block' }],
+        hz: [hLaser(x + 360, y)]
+      };
     },
 
-    airRow: function (x, r) {
-      var w = 760;
-      return { w: w, b: [ground(x, w)], hz: [hAirHigh(x + 170, r), hAirHigh(x + 380, r), hAirHigh(x + 590, r)] };
+    gapLaser: function (x, y, r) {
+      var pre = 150, g = 100 + r() * 30, post = 320;
+      return {
+        w: pre + g + post, y: y,
+        segs: [S(x, y, x + pre, y), S(x + pre + g, y, x + pre + g + post, y)],
+        bl: [], hz: [hLaser(x + pre + g + 170, y)]
+      };
     },
 
-    airLineLow: function (x, r) {
-      var w = 780;
-      return { w: w, b: [ground(x, w)], hz: [hAirLow(x + 180, r), hAirLow(x + 560, r)] };
-    },
-
-    sweep: function (x, r) {
-      var w = 560;
-      return { w: w, b: [ground(x, w)], hz: [hSweep(x + 200, r() * 2)] };
-    },
-
-    sweepLaser: function (x, r) {
-      var w = 780;
-      return { w: w, b: [ground(x, w)], hz: [hLaser(x + 150), hSweep(x + 430, r() * 2)] };
-    },
-
-    sweepMine: function (x, r) {
+    sweepMine: function (x, y, r) {
       var w = 720;
-      return { w: w, b: [ground(x, w)], hz: [hMine(x + 170), hSweep(x + 400, r() * 2)] };
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hMine(x + 150, y), hSweep(x + 380, y, r() * 2)] };
     },
 
-    mineAir: function (x, r) {
-      var w = 750;
-      return { w: w, b: [ground(x, w)], hz: [hMine(x + 170), hAirLow(x + 530, r)] };
+    gateLaser: function (x, y, r) {
+      var w = 660;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hLaser(x + 140, y), hGate(x + 430, y, 3.4)] };
     },
 
-    laserMine: function (x, r) {
-      var w = 770;
-      return { w: w, b: [ground(x, w)], hz: [hLaser(x + 150), hMine(x + 480)] };
+    mineAir: function (x, y, r) {
+      var w = 740;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hMine(x + 160, y), hAirLow(x + 520, y, r)] };
+    },
+
+    laserMine: function (x, y, r) {
+      var w = 760;
+      return { w: w, y: y, segs: flatSegs(x, y, w), bl: [], hz: [hLaser(x + 150, y), hMine(x + 480, y)] };
     }
   };
 
   var POOL = [
-    { n: 'flat', min: 0, w: 2 },
+    { n: 'flat', min: 0, w: 1 },
+    { n: 'slopeUp', min: 0, w: 4 },
+    { n: 'slopeDown', min: 0, w: 4 },
+    { n: 'longSlope', min: 1, w: 2 },
+    { n: 'longDown', min: 1, w: 2 },
+    { n: 'hill', min: 0, w: 4 },
+    { n: 'valley', min: 0, w: 4 },
+    { n: 'plateau', min: 1, w: 3 },
+    { n: 'rampGap', min: 2, w: 3 },
     { n: 'gap', min: 0, w: 3 },
-    { n: 'doubleGap', min: 0, max: 5, w: 2 },
-    { n: 'crate', min: 0, w: 2 },
-    { n: 'duck', min: 0, w: 2 },
-    { n: 'step', min: 1, w: 2 },
-    { n: 'highStep', min: 3, w: 2 },
-    { n: 'tower', min: 2, w: 2 },
-    { n: 'zigzag', min: 3, w: 2 },
-    { n: 'stairs', min: 4, w: 2 },
-    { n: 'wall', min: 2, w: 2 },
-    { n: 'plat', min: 2, w: 2 },
-    { n: 'laserLow', min: 1, w: 3 },
-    { n: 'laserDouble', min: 4, w: 2 },
-    { n: 'stepLaser', min: 4, w: 2 },
-    { n: 'tunnel', min: 5, w: 2 },
-    { n: 'ceilingLaser', min: 3, w: 2 },
-    { n: 'ceilingMine', min: 4, w: 2 },
-    { n: 'gate', min: 2, w: 3 },
-    { n: 'gateDouble', min: 6, w: 2 },
-    { n: 'gateLaser', min: 5, w: 2 },
-    { n: 'mine', min: 1, w: 3 },
-    { n: 'minePair', min: 3, max: 12, w: 2 },
-    { n: 'gapMine', min: 2, w: 2 },
-    { n: 'airHigh', min: 2, w: 3 },
-    { n: 'airLow', min: 2, w: 2 },
-    { n: 'airPair', min: 4, w: 2 },
-    { n: 'airRow', min: 5, w: 2 },
-    { n: 'airLineLow', min: 3, w: 2 },
-    { n: 'sweep', min: 3, w: 2 },
-    { n: 'sweepLaser', min: 5, w: 2 },
-    { n: 'sweepMine', min: 5, w: 2 },
-    { n: 'mineAir', min: 4, w: 2 },
-    { n: 'laserMine', min: 4, w: 2 }
+    { n: 'gapDown', min: 1, w: 2 },
+    { n: 'gapUp', min: 1, w: 2 },
+    { n: 'wall', min: 0, w: 2 },
+    { n: 'crates', min: 1, w: 2 },
+    { n: 'laser', min: 0, w: 3 },
+    { n: 'laserDouble', min: 3, w: 2 },
+    { n: 'gate', min: 1, w: 3 },
+    { n: 'gateDouble', min: 5, w: 2 },
+    { n: 'sweep', min: 2, w: 2 },
+    { n: 'mine', min: 0, w: 3 },
+    { n: 'minePair', min: 3, w: 2 },
+    { n: 'airHigh', min: 1, w: 3 },
+    { n: 'airLow', min: 1, w: 2 },
+    { n: 'airPair', min: 3, w: 2 },
+    { n: 'airRow', min: 4, w: 2 },
+    { n: 'airLineLow', min: 2, w: 2 },
+    { n: 'slopeLaser', min: 1, w: 3 },
+    { n: 'slopeMine', min: 1, w: 3 },
+    { n: 'hillLaser', min: 2, w: 2 },
+    { n: 'valleyMine', min: 2, w: 2 },
+    { n: 'slopeGate', min: 2, w: 2 },
+    { n: 'slopeSweep', min: 3, w: 2 },
+    { n: 'slopeAir', min: 2, w: 2 },
+    { n: 'plateauMine', min: 3, w: 2 },
+    { n: 'rampLaser', min: 3, w: 2 },
+    { n: 'crateLaser', min: 1, w: 2 },
+    { n: 'gapLaser', min: 2, w: 2 },
+    { n: 'sweepMine', min: 4, w: 2 },
+    { n: 'gateLaser', min: 4, w: 2 },
+    { n: 'mineAir', min: 3, w: 2 },
+    { n: 'laserMine', min: 3, w: 2 }
   ];
 
-  function buildFloor(floor, seed, timeScale) {
+  /* ---------- decor ---------- */
+
+  var PALETTES = [
+    ['#b46bff', '#6a4cff', '#e6d4ff'],
+    ['#5be3ff', '#2a8fff', '#d6f6ff'],
+    ['#4fffd0', '#1fa89a', '#d6fff4'],
+    ['#ffb347', '#ff7a3a', '#ffe6c2'],
+    ['#ff5ec4', '#b43aff', '#ffd6f2']
+  ];
+
+  var FAR_T = ['tank', 'reactor', 'window', 'tower', 'arch', 'core', 'antenna', 'crane'];
+  var MID_T = ['server', 'holo', 'cryo', 'console', 'sign', 'pipe', 'drone', 'lamp'];
+  var NEAR_T = ['pipeLow', 'vent', 'cable', 'railing'];
+
+  function buildDecor(floor, seed, length) {
+    var rnd = mulberry32((seed | 0) * 7919 + floor * 104729 + 5);
+    var out = [];
+    var zoneLen = 2400;
+    var zones = Math.max(1, Math.ceil(length / zoneLen));
+    var pal = [];
+    for (var z = 0; z < zones; z++) pal.push(Math.floor(rnd() * 5));
+    var layers = [
+      { layer: 0, step: [240, 400], types: FAR_T },
+      { layer: 1, step: [300, 480], types: MID_T },
+      { layer: 2, step: [420, 620], types: NEAR_T }
+    ];
+    for (var li = 0; li < layers.length; li++) {
+      var L = layers[li];
+      var x = rnd() * 200;
+      while (x < length) {
+        var zz = Math.min(zones - 1, Math.floor(x / zoneLen));
+        out.push({
+          x: x, layer: L.layer,
+          t: L.types[Math.floor(rnd() * L.types.length)],
+          p: pal[zz], s: 0.75 + rnd() * 0.6,
+          k: rnd(), ph: rnd() * 6.28, y: rnd()
+        });
+        x += L.step[0] + rnd() * (L.step[1] - L.step[0]);
+      }
+    }
+    out.sort(function (a, b) { return a.x - b.x; });
+    return out;
+  }
+
+  /* ---------- floor builder ---------- */
+
+  function buildFloor(floor, seed, timeScale, noDecor) {
     var rnd = mulberry32((seed | 0) * 9301 + floor * 49297 + 11);
     var d = Math.min(1, (floor - 1) / 12);
     var speed = Math.min(MAX_SPEED, BASE_SPEED + (floor - 1) * SPEED_STEP);
     var seconds = (FLOOR_SECONDS + rnd() * 30) * (timeScale || 1);
     var count = Math.max(5, Math.round(seconds * speed / 545));
 
-    var x = 0;
+    var x = 0, y = GY;
+    var segs = [];
     var blocks = [];
     var hazards = [];
-    var checkpoints = [];
 
-    var runway = 600;
-    blocks.push(ground(0, runway));
+    var runway = 640;
+    segs.push(S(0, GY, runway, GY));
     x = runway;
 
     var last = [];
     for (var i = 0; i < count; i++) {
       var cands = POOL.filter(function (p) {
-        return p.min <= floor && (p.max == null || p.max >= floor) && last.indexOf(p.n) < 0;
+        return p.min <= floor && last.indexOf(p.n) < 0;
       });
       if (!cands.length) cands = POOL.filter(function (p) { return p.min <= floor; });
       var total = 0, k;
@@ -325,27 +499,36 @@
         if (pick <= 0) { name = cands[k].n; break; }
       }
       last.push(name);
-      if (last.length > 4) last.shift();
+      if (last.length > 3) last.shift();
 
-      var c = T[name](x, rnd, d);
-      x += c.w;
-      for (k = 0; k < c.b.length; k++) blocks.push(c.b[k]);
+      var c = T[name](x, y, rnd, d);
+      for (k = 0; k < c.segs.length; k++) segs.push(c.segs[k]);
+      for (k = 0; k < c.bl.length; k++) blocks.push(c.bl[k]);
       for (k = 0; k < c.hz.length; k++) hazards.push(c.hz[k]);
+      x += c.w;
+      y = c.y;
 
-      var pad = 70 + Math.round(rnd() * 110);
-      blocks.push(ground(x, pad));
+      var pad = 70 + Math.round(rnd() * 100);
+      segs.push(S(x, y, x + pad, y));
       x += pad;
-      checkpoints.push({ x: x - pad * 0.45, used: false });
     }
 
-    var endPad = 620;
-    blocks.push(ground(x, endPad));
+    var endPad = 640;
+    segs.push(S(x, y, x + endPad, y));
+
+    var decor = [];
+    if (!noDecor) {
+      try {
+        decor = buildDecor(floor, seed, x + endPad);
+      } catch (e) { decor = []; }
+    }
 
     return {
+      segs: segs,
       blocks: blocks,
       hazards: hazards,
-      checkpoints: checkpoints,
-      endX: x + endPad - 320,
+      decor: decor,
+      endX: x + endPad - 280,
       startX: 150,
       seconds: seconds,
       count: count,
@@ -353,5 +536,11 @@
     };
   }
 
-  window.LevelGen = { buildFloor: buildFloor, GY: GY, BASE_SPEED: BASE_SPEED, MAX_SPEED: MAX_SPEED, mulberry32: mulberry32 };
+  window.LevelGen = {
+    buildFloor: buildFloor,
+    buildDecor: buildDecor,
+    PALETTES: PALETTES,
+    GY: GY, BASE_SPEED: BASE_SPEED, MAX_SPEED: MAX_SPEED,
+    mulberry32: mulberry32
+  };
 })();
